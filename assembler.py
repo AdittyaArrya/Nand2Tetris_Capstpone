@@ -1,161 +1,114 @@
-"""
-Hack assembler: .asm -> .hack
-Usage: python assembler.py Prog.asm
-
-K = 72
-Extra feature: Save labels and variables with their addresses in symbols.txt.
-"""
-
+import os
 import sys
 
-# Binary codes for Hack Assembly computations
-COMP = {
-    '0': '0101010', '1': '0111111', '-1': '0111010',
-    'D': '0001100', 'A': '0110000', '!D': '0001101', '!A': '0110001',
-    '-D': '0001111', '-A': '0110011', 'D+1': '0011111', 'A+1': '0110111',
-    'D-1': '0001110', 'A-1': '0110010', 'D+A': '0000010', 'D-A': '0010011',
-    'A-D': '0000111', 'D&A': '0000000', 'D|A': '0010101',
-}
 
-# Generate M-based computation codes from A-based codes
-for k, v in list(COMP.items()):
-    if 'A' in k:
-        COMP[k.replace('A', 'M')] = '1' + v[1:]
+class HackAssembler:
+    BASE_SYMBOLS = {
+        "SP": 0, "LCL": 1, "ARG": 2, "THIS": 3, "THAT": 4,
+        "SCREEN": 16384, "KBD": 24576,
+        **{f"R{idx}": idx for idx in range(16)},
+    }
 
-# Add alternative computation expressions
-for a, b in [('A+D', 'D+A'), ('M+D', 'D+M'), ('A&D', 'D&A'),
-             ('M&D', 'D&M'), ('A|D', 'D|A'), ('M|D', 'D|M')]:
-    COMP[a] = COMP[b]
+    COMP_MAP = {
+        "0": "0101010", "1": "0111111", "-1": "0111010",
+        "D": "0001100", "A": "0110000", "!D": "0001101",
+        "!A": "0110001", "-D": "0001111", "-A": "0110011",
+        "D+1": "0011111", "A+1": "0110111", "D-1": "0001110",
+        "A-1": "0110010", "D+A": "0000010", "A+D": "0000010",
+        "D-A": "0010011", "A-D": "0000111", "D&A": "0000000",
+        "A&D": "0000000", "D|A": "0010101", "A|D": "0010101",
+        "M": "1110000", "!M": "1110001", "-M": "1110011",
+        "M+1": "1110111", "M-1": "1110010", "D+M": "1000010",
+        "M+D": "1000010", "D-M": "1010011", "M-D": "1000111",
+        "D&M": "1000000", "M&D": "1000000", "D|M": "1010101",
+        "M|D": "1010101",
+    }
 
-# Binary codes for jump instructions
-JUMP = {
-    '': '000', 'JGT': '001', 'JEQ': '010', 'JGE': '011',
-    'JLT': '100', 'JNE': '101', 'JLE': '110', 'JMP': '111'
-}
+    DEST_MAP = {
+        "": "000", "M": "001", "D": "010", "MD": "011",
+        "A": "100", "AM": "101", "AD": "110", "AMD": "111",
+        "DM": "011", "MA": "101", "DA": "110",
+    }
 
-# Predefined Hack computer symbols and memory addresses
-SYMBOLS = {
-    'SP': 0, 'LCL': 1, 'ARG': 2, 'THIS': 3, 'THAT': 4,
-    'SCREEN': 16384, 'KBD': 24576
-}
+    JUMP_MAP = {
+        "": "000", "JGT": "001", "JEQ": "010", "JGE": "011",
+        "JLT": "100", "JNE": "101", "JLE": "110", "JMP": "111",
+    }
 
-# Define R0 to R15 register symbols
-for i in range(16):
-    SYMBOLS['R' + str(i)] = i
+    def __init__(self):
+        self.symbols = dict(self.BASE_SYMBOLS)
+        self.custom_symbols = {}  # Tracks labels and variables for symbols.txt
+        self.ram_cursor = 16
 
+    @staticmethod
+    def sanitize(line: str) -> str:
+        code = line.split("//")[0]
+        return "".join(code.split())
 
-def dest_bits(d):
-    """Convert destination into A, D, M binary bits."""
-    return ('1' if 'A' in d else '0') + \
-           ('1' if 'D' in d else '0') + \
-           ('1' if 'M' in d else '0')
-
-
-def clean(line):
-    """Remove comments and all whitespace from a line."""
-    line = line.split('//')[0]
-    return ''.join(line.split())
-
-
-def assemble(lines):
-    """Convert Hack Assembly instructions into binary machine code."""
-
-    symbols = dict(SYMBOLS)
-    program = []
-    saved_symbols = {}
-
-    # First pass: Identify labels and store their ROM addresses
-    for raw in lines:
-        line = clean(raw)
-
-        if not line:
-            continue
-
-        if line.startswith('(') and line.endswith(')'):
-            name = line[1:-1]
-
-            # Save label and its ROM address
-            symbols[name] = len(program)
-            saved_symbols[name] = len(program)
-
-        else:
-            program.append(line)
-
-    # Second pass: Convert instructions into 16-bit binary
-    output = []
-    next_var = 16
-
-    for line in program:
-        # A-instruction: Starts with @
-        if line.startswith('@'):
-            value = line[1:]
-
-            if value.isdigit():
-                n = int(value)
+    def first_pass(self, lines: list[str]) -> list[str]:
+        cleaned_code = []
+        rom_pc = 0
+        for raw in lines:
+            stmt = self.sanitize(raw)
+            if not stmt:
+                continue
+            if stmt.startswith("(") and stmt.endswith(")"):
+                label_name = stmt[1:-1]
+                self.symbols[label_name] = rom_pc
+                self.custom_symbols[label_name] = rom_pc
             else:
-                # Assign RAM addresses to new variables
-                if value not in symbols:
-                    symbols[value] = next_var
-                    saved_symbols[value] = next_var
-                    next_var += 1
+                cleaned_code.append(stmt)
+                rom_pc += 1
+        return cleaned_code
 
-                n = symbols[value]
-
-            output.append(format(n, '016b'))
-
+    def encode_a(self, stmt: str) -> str:
+        token = stmt[1:]
+        if token.isdigit():
+            val = int(token)
         else:
-            # C-instruction: Separate dest, comp and jump
-            dest, jump = '', ''
-            comp = line
+            if token not in self.symbols:
+                self.symbols[token] = self.ram_cursor
+                self.custom_symbols[token] = self.ram_cursor
+                self.ram_cursor += 1
+            val = self.symbols[token]
+        return f"0{val:015b}"
 
-            if '=' in comp:
-                dest, comp = comp.split('=', 1)
+    def encode_c(self, stmt: str) -> str:
+        dest_part, comp_part, jump_part = "", stmt, ""
+        if "=" in comp_part:
+            dest_part, comp_part = comp_part.split("=", 1)
+        if ";" in comp_part:
+            comp_part, jump_part = comp_part.split(";", 1)
+        return "111" + self.COMP_MAP[comp_part] + self.DEST_MAP[dest_part] + self.JUMP_MAP[jump_part]
 
-            if ';' in comp:
-                comp, jump = comp.split(';', 1)
+    def build(self, asm_path: str) -> str:
+        with open(asm_path, "r", encoding="utf-8") as infile:
+            source_lines = infile.readlines()
 
-            # Generate final 16-bit C-instruction
-            output.append(
-                '111' + COMP[comp] + dest_bits(dest) + JUMP[jump]
-            )
+        commands = self.first_pass(source_lines)
+        machine_code = [
+            self.encode_a(cmd) if cmd.startswith("@") else self.encode_c(cmd)
+            for cmd in commands
+        ]
 
-    return output, saved_symbols
+        hack_path = os.path.splitext(asm_path)[0] + ".hack"
+        with open(hack_path, "w", encoding="utf-8", newline="\n") as outfile:
+            outfile.write("\n".join(machine_code))
+
+        # Extra Feature for K = 72 (K mod 3 == 0): Save labels & variables to symbols.txt
+        sym_path = os.path.join(os.path.dirname(os.path.abspath(asm_path)), "symbols.txt")
+        with open(sym_path, "w", encoding="utf-8", newline="\n") as symfile:
+            for name, addr in self.custom_symbols.items():
+                symfile.write(f"{name}: {addr}\n")
+
+        return hack_path
 
 
-def main():
-    # Check command-line arguments
-    if len(sys.argv) != 2 or not sys.argv[1].endswith('.asm'):
-        print("Usage: python assembler.py Prog.asm")
+if __name__ == "__main__":
+    if len(sys.argv) != 2:
+        print("Usage: python assembler.py <file.asm>")
         sys.exit(1)
 
-    path = sys.argv[1]
-
-    # Read the assembly file
-    with open(path) as f:
-        lines = f.read().splitlines()
-
-    # Assemble the program
-    result, saved_symbols = assemble(lines)
-
-    # Generate output .hack filename
-    out_path = path[:-4] + '.hack'
-
-    # Write binary instructions into the .hack file
-    with open(out_path, 'w') as f:
-        f.write('\n'.join(result) + '\n')
-
-    # Save labels and variables in symbols.txt
-    with open('symbols.txt', 'w') as f:
-        f.write("Symbol\tAddress\n")
-        f.write("----------------\n")
-
-        for name, address in saved_symbols.items():
-            f.write(f"{name}\t{address}\n")
-
-    print(f"Wrote {len(result)} instructions to {out_path}")
-    print("Symbol addresses saved in symbols.txt")
-
-
-# Execute main function when this file runs directly
-if __name__ == '__main__':
-    main()
+    assembler = HackAssembler()
+    generated = assembler.build(sys.argv[1])
+    print(f"Generated {generated} and symbols.txt")

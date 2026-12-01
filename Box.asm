@@ -1,83 +1,61 @@
-// Box.asm (K = 01)
-// Box starts at row 1, is 20 rows tall and 4 words (64 pixels) wide.
-// Start address = SCREEN + 32*1 = 16384 + 32 = 16416
+// Box.asm
+// Name: Aditya Arya | Roll No: 2501350072 | K = 72
+// Start Row: 72 (SCREEN + 32 * 72 = SCREEN + 2304 = 18688)
+// Size: 20 rows tall, 16 pixels (1 word) wide from left edge
 
-(LOOP)
-    // Check whether any key is pressed
+(CHECK_KEY)
     @KBD
     D=M
-    @BLACK
-    D;JNE
+    @KEY_UP
+    D;JEQ
 
-    // If no key is pressed, set color to white
-    @color
-    M=0
-    @DRAW
+    // Key pressed -> black (-1)
+    @shade
+    M=-1
+    @RENDER
     0;JMP
 
-(BLACK)
-    // If a key is pressed, set color to black
-    @color
-    M=-1
+(KEY_UP)
+    // Key released -> white (0)
+    @shade
+    M=0
 
-(DRAW)
-    // Set total number of rows to 20
+(RENDER)
+    // Base address = SCREEN + 2304
+    @SCREEN
+    D=A
+    @2304
+    D=D+A
+    @screen_ptr
+    M=D
+
+    // Height = 20 rows
     @20
     D=A
-    @rows
+    @rows_left
     M=D
 
-    // Set starting screen address to row 1
-    @16416
-    D=A
-    @addr
-    M=D
-
-(ROW)
-    // Each row contains 4 words (64 pixels)
-    @4
-    D=A
-    @cols
-    M=D
-
-    // Store current row address in p
-    @addr
+(ROW_STEP)
+    @rows_left
     D=M
-    @p
-    M=D
+    @CHECK_KEY
+    D;JEQ
 
-(COL)
-    // Get current color
-    @color
+    // Write 1 word (16 pixels) for current row
+    @shade
     D=M
-
-    // Draw pixels at current screen address
-    @p
+    @screen_ptr
     A=M
     M=D
 
-    // Move to next screen word
-    @p
-    M=M+1
-
-    // Decrease column counter
-    @cols
-    MD=M-1
-    @COL
-    D;JGT
-
-    // Move to the next screen row (32 words)
+    // Advance to next row (+32 words)
     @32
     D=A
-    @addr
-    M=D+M
+    @screen_ptr
+    M=M+D
 
-    // Decrease row counter
-    @rows
-    MD=M-1
-    @ROW
-    D;JGT
+    @rows_left
+    M=M-1
 
-    // Continuously check keyboard input
-    @LOOP
+    @ROW_STEP
     0;JMP
